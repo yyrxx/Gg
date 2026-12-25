@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "18420186601-2g2o9uoc7945vqjdeet5daegddagq80s.apps.googleusercontent.com",
+          "client_id": "18420186601-73s45oarqg6fslbt76qpgv87ovg08snl.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.aistudio.gitiapp.hmtqrx",
-            "certificate_hash": "c37cfe5c73a243ab76247324670b25a05cfc31b3"
+            "certificate_hash": "12c324795356666f5783f5bc9ca61fef451fd4b5"
           }
         },
         {
