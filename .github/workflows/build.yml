@@ -58,6 +58,13 @@ jobs:
             cp .env.example .env
           fi
 
+      - name: Verify Firebase config exists
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing! Push it to the repository before building."
+            exit 1
+          fi
+
       - name: Build Debug APK
         run: |
           if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
