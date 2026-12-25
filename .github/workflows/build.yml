@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android Release APK
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  build-release-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -34,50 +34,61 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare debug keystore
-        run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
-          fi
-
       - name: Ensure .env file exists
         run: |
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
 
-      - name: Verify Firebase config exists
+      - name: Verify Firebase and App Check configs exist
         run: |
           if [ ! -f app/google-services.json ]; then
-            echo "::error::app/google-services.json is missing! Push it to the repository before building."
+            echo "::error::app/google-services.json is missing! Upload it to app/google-services.json before building."
+            exit 1
+          fi
+          if [ ! -f app/src/main/res/values/firebase_applet_config.xml ]; then
+            echo "::error::app/src/main/res/values/firebase_applet_config.xml is missing! Upload it before building."
+            exit 1
+          fi
+          if grep -q "recaptcha-site-key-pending-publish" app/src/main/res/values/firebase_applet_config.xml; then
+            echo "::error::recaptcha_site_key is still a placeholder in firebase_applet_config.xml."
             exit 1
           fi
 
-      - name: Build Debug APK
+      - name: Decode release keystore from GitHub Secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing release signing secrets. Add KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD (key alias must be 'upload') in Repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleRelease --no-daemon --stacktrace
           fi
 
-      - name: Upload APK Artifact
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GitiApp-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: GitiApp-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
