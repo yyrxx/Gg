@@ -8,6 +8,9 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 private const val TAG = "AppCheckInit"
 
@@ -15,6 +18,10 @@ private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
+private const val RECAPTCHA_PLACEHOLDER = "recaptcha-site-key-pending-publish"
+
+@Volatile
+private var lastInitStatus: String = "uninitialized"
 
 /**
  * Configures Firebase App Check before any UI, ViewModel, or Firebase AI Logic call.
@@ -39,8 +46,10 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
                 Log.d(TAG, "App Check debug secret configured successfully.")
+                lastInitStatus = "mode=debug, tokenExtra=present"
             } else {
                 Log.w(TAG, "No debug token found in Intent extra.")
+                lastInitStatus = "mode=debug, tokenExtra=missing"
             }
 
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
@@ -56,18 +65,54 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             if (resId != 0) {
                 val siteKey = context.getString(resId)
                 if (siteKey.isNotBlank()) {
+                    val keyState = if (siteKey.contains(RECAPTCHA_PLACEHOLDER)) {
+                        "placeholder"
+                    } else {
+                        "present(len=${siteKey.length})"
+                    }
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    lastInitStatus = "mode=release, siteKey=$keyState"
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
+                    lastInitStatus = "mode=release, siteKey=blank"
                     Log.e(TAG, "recaptcha_site_key resource string is blank.")
                 }
             } else {
+                lastInitStatus = "mode=release, siteKey=missing"
                 Log.e(TAG, "recaptcha_site_key string resource not found in package.")
             }
         }
     } catch (e: Exception) {
+        lastInitStatus = "initError=${e.javaClass.simpleName}: ${e.localizedMessage.orEmpty()}"
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
+}
+
+/**
+ * Returns a concise diagnostic line describing why Firebase App Check failed.
+ * Never logs or exposes token values.
+ */
+suspend fun diagnoseAppCheckFailure(): String {
+    val tokenResult = withTimeoutOrNull(8_000L) {
+        try {
+            suspendCancellableCoroutine { cont ->
+                FirebaseAppCheck.getInstance().getAppCheckToken(false)
+                    .addOnSuccessListener { token ->
+                        if (cont.isActive) {
+                            cont.resume("tokenOk(len=${token.token.length})")
+                        }
+                    }
+                    .addOnFailureListener { e ->
+                        if (cont.isActive) {
+                            cont.resume("tokenError=${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+                        }
+                    }
+            }
+        } catch (e: Exception) {
+            "tokenError=${e.javaClass.simpleName}: ${e.message.orEmpty()}"
+        }
+    } ?: "tokenError=timeout"
+    return "[$lastInitStatus; $tokenResult]"
 }
