@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.config.AiStrings
 import com.example.data.GeminiAiService
+import com.example.firebase.diagnoseAppCheckFailure
 import com.example.model.AppLanguage
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
@@ -198,11 +199,17 @@ class AiAssistantViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini chat request failed", e)
                 finalizePartialMessage(modelMsgId)
+                val rawMessage = e.localizedMessage?.takeIf { msg -> msg.isNotBlank() }
+                    ?: aiStrings.genericError
+                val displayMessage = if ("app check" in rawMessage.lowercase()) {
+                    "$rawMessage\n${diagnoseAppCheckFailure()}"
+                } else {
+                    rawMessage
+                }
                 _uiState.update {
                     it.copy(
                         requestState = AiRequestState.Error(
-                            message = e.localizedMessage?.takeIf { msg -> msg.isNotBlank() }
-                                ?: aiStrings.genericError,
+                            message = displayMessage,
                             failedPrompt = displayPrompt
                         )
                     )
@@ -257,10 +264,14 @@ class AiAssistantViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Commit message generation failed", e)
+                val rawMessage = e.localizedMessage?.takeIf { it.isNotBlank() } ?: aiStrings.genericError
+                val displayMessage = if ("app check" in rawMessage.lowercase()) {
+                    "$rawMessage\n${diagnoseAppCheckFailure()}"
+                } else {
+                    rawMessage
+                }
                 _uiState.update { it.copy(isGeneratingCommitMsg = false) }
-                onError(
-                    e.localizedMessage?.takeIf { it.isNotBlank() } ?: aiStrings.genericError
-                )
+                onError(displayMessage)
             }
         }
     }
