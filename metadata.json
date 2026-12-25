@@ -1,0 +1,6 @@
+{
+  "name": "Giti App",
+  "description": "Fast, secure GitHub repository manager and project uploader for Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

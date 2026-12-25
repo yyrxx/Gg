@@ -1,0 +1,68 @@
+package com.example.ui.theme
+
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+
+val GitiDarkColorScheme = darkColorScheme(
+    primary = AppColors.DarkPrimary,
+    onPrimary = AppColors.DarkOnPrimary,
+    primaryContainer = AppColors.DarkPrimaryContainer,
+    onPrimaryContainer = AppColors.DarkOnPrimaryContainer,
+    secondary = AppColors.DarkSecondary,
+    onSecondary = AppColors.DarkOnSecondary,
+    secondaryContainer = AppColors.DarkSecondaryContainer,
+    onSecondaryContainer = AppColors.DarkOnSecondaryContainer,
+    tertiary = AppColors.DarkTertiary,
+    onTertiary = AppColors.DarkOnTertiary,
+    tertiaryContainer = AppColors.DarkTertiaryContainer,
+    onTertiaryContainer = AppColors.DarkOnTertiaryContainer,
+    background = AppColors.DarkBackground,
+    onBackground = AppColors.DarkTextPrimary,
+    surface = AppColors.DarkSurface,
+    onSurface = AppColors.DarkTextPrimary,
+    surfaceVariant = AppColors.DarkSurfaceVariant,
+    onSurfaceVariant = AppColors.DarkTextSecondary,
+    surfaceContainerLowest = AppColors.DarkBackground,
+    surfaceContainerLow = AppColors.DarkSurface,
+    surfaceContainer = AppColors.DarkSurfaceVariant,
+    surfaceContainerHigh = AppColors.DarkSurfaceElevated,
+    surfaceContainerHighest = AppColors.DarkSurfaceHighest,
+    outline = AppColors.DarkOutline,
+    outlineVariant = AppColors.DarkOutlineSubtle,
+    error = AppColors.ErrorDark,
+    onError = AppColors.OnErrorDark,
+    errorContainer = AppColors.ErrorContainerDark,
+    onErrorContainer = AppColors.OnErrorContainerDark
+)
+
+val GitiLightColorScheme = lightColorScheme(
+    primary = AppColors.LightPrimary,
+    onPrimary = AppColors.LightOnPrimary,
+    primaryContainer = AppColors.LightPrimaryContainer,
+    onPrimaryContainer = AppColors.LightOnPrimaryContainer,
+    secondary = AppColors.LightSecondary,
+    onSecondary = AppColors.LightOnSecondary,
+    secondaryContainer = AppColors.LightSecondaryContainer,
+    onSecondaryContainer = AppColors.LightOnSecondaryContainer,
+    tertiary = AppColors.LightTertiary,
+    onTertiary = AppColors.LightOnTertiary,
+    tertiaryContainer = AppColors.LightTertiaryContainer,
+    onTertiaryContainer = AppColors.LightOnTertiaryContainer,
+    background = AppColors.LightBackground,
+    onBackground = AppColors.LightTextPrimary,
+    surface = AppColors.LightSurface,
+    onSurface = AppColors.LightTextPrimary,
+    surfaceVariant = AppColors.LightSurfaceVariant,
+    onSurfaceVariant = AppColors.LightTextSecondary,
+    surfaceContainerLowest = AppColors.LightSurface,
+    surfaceContainerLow = AppColors.LightSurfaceElevated,
+    surfaceContainer = AppColors.LightSurfaceVariant,
+    surfaceContainerHigh = AppColors.LightSurface,
+    surfaceContainerHighest = AppColors.LightSurfaceHighest,
+    outline = AppColors.LightOutline,
+    outlineVariant = AppColors.LightOutlineSubtle,
+    error = AppColors.ErrorLight,
+    onError = AppColors.OnErrorLight,
+    errorContainer = AppColors.ErrorContainerLight,
+    onErrorContainer = AppColors.OnErrorContainerLight
+)
