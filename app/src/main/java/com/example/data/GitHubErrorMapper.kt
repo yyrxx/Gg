@@ -36,18 +36,20 @@ object GitHubErrorMapper {
             is HttpException -> {
                 val code = error.code()
                 val remaining = error.response()?.headers()?.get("X-RateLimit-Remaining")
+                val apiDetail = extractGitHubErrorMessage(error)
                 when (code) {
                     401 -> strings.errUnauthorized
                     403 -> when {
                         remaining == "0" -> strings.errRateLimit
                         isDeleteRepoContext -> strings.errForbiddenDelete
                         isRenameRepoContext -> strings.renameRepoNoPermission
+                        !apiDetail.isNullOrBlank() -> "${strings.errForbiddenGeneric}\n$apiDetail"
                         else -> strings.errForbiddenGeneric
                     }
                     429 -> strings.errRateLimit
                     404 -> if (isDeleteRepoContext) strings.errForbiddenDelete else strings.errNotFound
                     409 -> strings.errConflict
-                    422 -> strings.errValidation
+                    422 -> if (!apiDetail.isNullOrBlank()) "${strings.errValidation}\n$apiDetail" else strings.errValidation
                     else -> "${strings.errGeneric} HTTP $code"
                 }
             }
@@ -55,5 +57,14 @@ object GitHubErrorMapper {
             else -> error.message?.takeIf { it.isNotBlank() }?.let { "${strings.errGeneric} $it" }
                 ?: strings.errGeneric
         }
+    }
+
+    private fun extractGitHubErrorMessage(error: HttpException): String? {
+        return runCatching {
+            val raw = error.response()?.errorBody()?.string()?.trim().orEmpty()
+            if (raw.isEmpty()) return null
+            val json = org.json.JSONObject(raw)
+            json.optString("message").takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 }
