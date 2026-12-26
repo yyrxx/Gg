@@ -98,24 +98,57 @@ class GitiAppViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update { it.copy(isInitializing = false, restoreError = null, user = null) }
                 return@launch
             }
+            val proxyUrl = _uiState.value.settings.oauthProxyUrl.ifBlank { AppConfig.DEFAULT_OAUTH_PROXY_URL }
             try {
+                if (tokenStore.isTokenExpiringSoon() && tokenStore.getRefreshToken() != null) {
+                    gitHubRepository.refreshOAuthSessionIfPossible(proxyUrl)
+                }
                 val user = gitHubRepository.fetchCurrentUser()
                 _uiState.update { it.copy(isInitializing = false, restoreError = null, user = user) }
                 loadRepositories()
             } catch (e: retrofit2.HttpException) {
-                val msg = GitHubErrorMapper.map(e, strings())
                 if (e.code() == 401) {
-                    gitHubRepository.signOut()
-                    _uiState.update {
-                        it.copy(
-                            isInitializing = false,
-                            restoreError = null,
-                            user = null,
-                            authMessage = msg,
-                            authIsError = true
-                        )
+                    val refreshResult = gitHubRepository.refreshOAuthSessionIfPossible(proxyUrl)
+                    when (refreshResult) {
+                        is GitHubRepository.OAuthRefreshResult.Refreshed -> {
+                            try {
+                                val user = gitHubRepository.fetchCurrentUser()
+                                _uiState.update { it.copy(isInitializing = false, restoreError = null, user = user) }
+                                loadRepositories()
+                            } catch (retryErr: Exception) {
+                                _uiState.update {
+                                    it.copy(
+                                        isInitializing = false,
+                                        restoreError = GitHubErrorMapper.map(retryErr, strings())
+                                    )
+                                }
+                            }
+                        }
+                        is GitHubRepository.OAuthRefreshResult.TransientError -> {
+                            _uiState.update {
+                                it.copy(
+                                    isInitializing = false,
+                                    restoreError = GitHubErrorMapper.map(refreshResult.cause, strings())
+                                )
+                            }
+                        }
+                        is GitHubRepository.OAuthRefreshResult.NoRefreshToken,
+                        is GitHubRepository.OAuthRefreshResult.Rejected -> {
+                            val msg = GitHubErrorMapper.map(e, strings())
+                            gitHubRepository.signOut()
+                            _uiState.update {
+                                it.copy(
+                                    isInitializing = false,
+                                    restoreError = null,
+                                    user = null,
+                                    authMessage = msg,
+                                    authIsError = true
+                                )
+                            }
+                        }
                     }
                 } else {
+                    val msg = GitHubErrorMapper.map(e, strings())
                     _uiState.update {
                         it.copy(
                             isInitializing = false,
@@ -213,8 +246,8 @@ class GitiAppViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _uiState.update { it.copy(isAuthBusy = true, authMessage = null, authIsError = false) }
             try {
-                val accessToken = gitHubRepository.exchangeOAuthCodeViaProxy(proxyUrl, code)
-                val user = gitHubRepository.verifyAndSaveOAuthToken(accessToken)
+                val bundle = gitHubRepository.exchangeOAuthCodeViaProxyBundle(proxyUrl, code)
+                val user = gitHubRepository.verifyAndSaveOAuthTokenBundle(bundle)
                 _uiState.update {
                     it.copy(
                         isAuthBusy = false,
