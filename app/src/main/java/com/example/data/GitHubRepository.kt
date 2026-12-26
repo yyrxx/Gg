@@ -106,16 +106,33 @@ class GitHubRepository(
         return if (path.isBlank() || path == "/") "$trimmed/token" else trimmed
     }
 
+    data class OAuthTokenBundle(
+        val accessToken: String,
+        val refreshToken: String? = null,
+        val expiresInSeconds: Long? = null
+    )
+
+    sealed interface OAuthRefreshResult {
+        data object Refreshed : OAuthRefreshResult
+        data object NoRefreshToken : OAuthRefreshResult
+        data object Rejected : OAuthRefreshResult
+        data class TransientError(val cause: Throwable) : OAuthRefreshResult
+    }
+
     suspend fun exchangeOAuthCodeViaProxy(
         proxyUrl: String,
         code: String
-    ): String = withContext(Dispatchers.IO) {
+    ): String = exchangeOAuthCodeViaProxyBundle(proxyUrl, code).accessToken
+
+    suspend fun exchangeOAuthCodeViaProxyBundle(
+        proxyUrl: String,
+        code: String
+    ): OAuthTokenBundle = withContext(Dispatchers.IO) {
         val normalizedUrl = normalizeProxyTokenUrl(proxyUrl)
         if (!isValidHttpsUrl(normalizedUrl)) {
             throw IllegalArgumentException("Proxy URL must start with https://")
         }
         val reqAdapter = moshi.adapter(OAuthProxyRequest::class.java)
-        val resAdapter = moshi.adapter(OAuthProxyResponse::class.java)
         val jsonBody = reqAdapter.toJson(
             OAuthProxyRequest(
                 code = code,
@@ -123,6 +140,29 @@ class GitHubRepository(
                 clientId = AppConfig.GITHUB_CLIENT_ID
             )
         )
+        postOAuthProxy(normalizedUrl, jsonBody)
+    }
+
+    suspend fun refreshOAuthTokenViaProxy(
+        proxyUrl: String,
+        refreshToken: String
+    ): OAuthTokenBundle = withContext(Dispatchers.IO) {
+        val normalizedUrl = normalizeProxyTokenUrl(proxyUrl)
+        if (!isValidHttpsUrl(normalizedUrl)) {
+            throw IllegalArgumentException("Proxy URL must start with https://")
+        }
+        val reqAdapter = moshi.adapter(OAuthRefreshProxyRequest::class.java)
+        val jsonBody = reqAdapter.toJson(
+            OAuthRefreshProxyRequest(
+                refreshToken = refreshToken,
+                clientId = AppConfig.GITHUB_CLIENT_ID
+            )
+        )
+        postOAuthProxy(normalizedUrl, jsonBody)
+    }
+
+    private fun postOAuthProxy(normalizedUrl: String, jsonBody: String): OAuthTokenBundle {
+        val resAdapter = moshi.adapter(OAuthProxyResponse::class.java)
         val request = Request.Builder()
             .url(normalizedUrl)
             .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -138,18 +178,61 @@ class GitHubRepository(
             }
             val parsed = runCatching { resAdapter.fromJson(raw) }.getOrNull()
             val tokenFromJson = parsed?.accessToken?.takeIf { it.isNotBlank() }
-            if (tokenFromJson != null) return@withContext tokenFromJson
+            if (tokenFromJson != null) {
+                return OAuthTokenBundle(
+                    accessToken = tokenFromJson,
+                    refreshToken = parsed.refreshToken?.takeIf { it.isNotBlank() },
+                    expiresInSeconds = parsed.expiresIn
+                )
+            }
 
             // احتياط في حال أعاد الخادم صيغة form-urlencoded
             if (raw.contains("access_token=")) {
                 val fakeUri = Uri.parse("https://local/?$raw")
                 val formToken = fakeUri.getQueryParameter("access_token")?.takeIf { it.isNotBlank() }
-                if (formToken != null) return@withContext formToken
+                if (formToken != null) {
+                    val formRefresh = fakeUri.getQueryParameter("refresh_token")?.takeIf { it.isNotBlank() }
+                    val formExpires = fakeUri.getQueryParameter("expires_in")?.toLongOrNull()
+                    return OAuthTokenBundle(
+                        accessToken = formToken,
+                        refreshToken = formRefresh,
+                        expiresInSeconds = formExpires
+                    )
+                }
             }
 
             throw IOException(parsed?.errorDescription ?: parsed?.error ?: "Missing access_token")
         }
     }
+
+    suspend fun refreshOAuthSessionIfPossible(proxyUrl: String): OAuthRefreshResult =
+        withContext(Dispatchers.IO) {
+            if (tokenStore.getAuthMethod() != AuthMethod.OAUTH) {
+                return@withContext OAuthRefreshResult.NoRefreshToken
+            }
+            val refreshToken = tokenStore.getRefreshToken()
+                ?: return@withContext OAuthRefreshResult.NoRefreshToken
+            try {
+                val refreshed = refreshOAuthTokenViaProxy(proxyUrl, refreshToken)
+                // GitHub rotates refresh tokens on every use; save the new pair immediately.
+                tokenStore.saveSession(
+                    token = refreshed.accessToken,
+                    method = AuthMethod.OAUTH,
+                    refreshToken = refreshed.refreshToken ?: refreshToken,
+                    expiresInSeconds = refreshed.expiresInSeconds
+                )
+                OAuthRefreshResult.Refreshed
+            } catch (e: IOException) {
+                val msg = e.message.orEmpty().lowercase()
+                val rejected = msg.contains("invalid_grant") ||
+                    msg.contains("bad_refresh_token") ||
+                    msg.contains("http 401") ||
+                    msg.contains("http 403")
+                if (rejected) OAuthRefreshResult.Rejected else OAuthRefreshResult.TransientError(e)
+            } catch (e: Exception) {
+                OAuthRefreshResult.TransientError(e)
+            }
+        }
 
     suspend fun fetchCurrentUser(): GitHubUser = withContext(Dispatchers.IO) {
         val dto = api.getCurrentUser()
@@ -169,12 +252,13 @@ class GitHubRepository(
     suspend fun verifyAndSavePat(token: String): GitHubUser = withContext(Dispatchers.IO) {
         val previousToken = tokenStore.getToken()
         val previousMethod = tokenStore.getAuthMethod()
+        val previousRefresh = tokenStore.getRefreshToken()
         tokenStore.saveSession(token.trim(), AuthMethod.PAT)
         try {
             fetchCurrentUser()
         } catch (e: Exception) {
             if (!previousToken.isNullOrBlank()) {
-                tokenStore.saveSession(previousToken, previousMethod)
+                tokenStore.saveSession(previousToken, previousMethod, refreshToken = previousRefresh)
             } else {
                 tokenStore.clearSession()
             }
@@ -182,15 +266,24 @@ class GitHubRepository(
         }
     }
 
-    suspend fun verifyAndSaveOAuthToken(token: String): GitHubUser = withContext(Dispatchers.IO) {
-        tokenStore.saveSession(token.trim(), AuthMethod.OAUTH)
-        try {
-            fetchCurrentUser()
-        } catch (e: Exception) {
-            tokenStore.clearSession()
-            throw e
+    suspend fun verifyAndSaveOAuthToken(token: String): GitHubUser =
+        verifyAndSaveOAuthTokenBundle(OAuthTokenBundle(accessToken = token))
+
+    suspend fun verifyAndSaveOAuthTokenBundle(bundle: OAuthTokenBundle): GitHubUser =
+        withContext(Dispatchers.IO) {
+            tokenStore.saveSession(
+                token = bundle.accessToken.trim(),
+                method = AuthMethod.OAUTH,
+                refreshToken = bundle.refreshToken,
+                expiresInSeconds = bundle.expiresInSeconds
+            )
+            try {
+                fetchCurrentUser()
+            } catch (e: Exception) {
+                tokenStore.clearSession()
+                throw e
+            }
         }
-    }
 
     fun signOut() {
         currentUserLogin = null
