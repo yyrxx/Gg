@@ -13,8 +13,10 @@ import com.example.model.WorkflowRunInfo
 import com.example.model.WorkflowStepInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import java.io.File
 import java.io.FileOutputStream
@@ -137,11 +139,22 @@ class GitHubDevOpsRepository(
         repo: String,
         domain: String?
     ): Unit = withContext(Dispatchers.IO) {
-        val res = api.updatePages(
-            owner,
-            repo,
-            UpdatePagesRequestDto(cname = domain?.trim()?.ifBlank { null })
-        )
+        val cleaned = domain?.trim()?.ifBlank { null }
+        val res = if (cleaned == null) {
+            // Moshi omits null fields by default; GitHub API requires explicit {"cname":null} to clear a custom domain.
+            val json = """{"cname":null}"""
+            api.updatePagesRaw(
+                owner,
+                repo,
+                json.toRequestBody("application/json; charset=utf-8".toMediaType())
+            )
+        } else {
+            api.updatePages(
+                owner,
+                repo,
+                UpdatePagesRequestDto(cname = cleaned)
+            )
+        }
         if (!res.isSuccessful) throw HttpException(res)
     }
 
@@ -204,6 +217,28 @@ class GitHubDevOpsRepository(
             commitMessage = "Update CNAME to ${domain.trim()}",
             existingSha = existingSha
         )
+    }
+
+    suspend fun deleteCnameFile(
+        owner: String,
+        repo: String,
+        branch: String
+    ): Unit = withContext(Dispatchers.IO) {
+        val check = checkCnameFile(owner, repo, branch)
+        val sha = check.sha
+        if (!check.exists || sha.isNullOrBlank()) return@withContext
+        try {
+            coreRepo.deleteFile(
+                owner = owner,
+                repo = repo,
+                branch = branch,
+                path = "CNAME",
+                sha = sha,
+                commitMessage = "Remove CNAME for GitHub Pages"
+            )
+        } catch (e: HttpException) {
+            if (e.code() != 404) throw e
+        }
     }
 
     private suspend fun checkFileExists(owner: String, repo: String, branch: String, path: String): Boolean {
