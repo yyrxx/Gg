@@ -307,6 +307,7 @@ class RepoDevOpsViewModel(
                     devOpsRepo.writeCnameFile(currentRepo.ownerLogin, currentRepo.name, branch, normalized, cnameCheck.sha)
                     devOpsRepo.updatePagesCustomDomain(currentRepo.ownerLogin, currentRepo.name, normalized)
                 } else {
+                    devOpsRepo.deleteCnameFile(currentRepo.ownerLogin, currentRepo.name, branch)
                     devOpsRepo.updatePagesCustomDomain(currentRepo.ownerLogin, currentRepo.name, null)
                 }
                 val updated = devOpsRepo.fetchPagesInfo(currentRepo.ownerLogin, currentRepo.name, branch)
