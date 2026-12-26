@@ -60,17 +60,47 @@ class SecureTokenStore(context: Context) {
         }.getOrNull()
     }
 
-    fun saveSession(token: String, method: AuthMethod) {
-        val encrypted = encrypt(token.trim())
-        prefs.edit()
-            .putString(KEY_TOKEN, encrypted)
+    fun saveSession(
+        token: String,
+        method: AuthMethod,
+        refreshToken: String? = null,
+        expiresInSeconds: Long? = null
+    ) {
+        val encryptedToken = encrypt(token.trim())
+        val editor = prefs.edit()
+            .putString(KEY_TOKEN, encryptedToken)
             .putString(KEY_AUTH_METHOD, method.code)
-            .apply()
+        val cleanRefresh = refreshToken?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanRefresh != null && method == AuthMethod.OAUTH) {
+            editor.putString(KEY_REFRESH_TOKEN, encrypt(cleanRefresh))
+        } else if (method == AuthMethod.PAT || refreshToken == null) {
+            editor.remove(KEY_REFRESH_TOKEN)
+        }
+        if (expiresInSeconds != null && expiresInSeconds > 0L && method == AuthMethod.OAUTH) {
+            editor.putLong(KEY_EXPIRES_AT_MS, System.currentTimeMillis() + expiresInSeconds * 1000L)
+        } else {
+            editor.remove(KEY_EXPIRES_AT_MS)
+        }
+        editor.apply()
     }
 
     fun getToken(): String? {
         val payload = prefs.getString(KEY_TOKEN, null) ?: return null
         return decrypt(payload)?.takeIf { it.isNotBlank() }
+    }
+
+    fun getRefreshToken(): String? {
+        val payload = prefs.getString(KEY_REFRESH_TOKEN, null) ?: return null
+        return decrypt(payload)?.takeIf { it.isNotBlank() }
+    }
+
+    fun getTokenExpiresAtMs(): Long? {
+        return if (prefs.contains(KEY_EXPIRES_AT_MS)) prefs.getLong(KEY_EXPIRES_AT_MS, 0L) else null
+    }
+
+    fun isTokenExpiringSoon(marginMs: Long = EXPIRY_REFRESH_MARGIN_MS): Boolean {
+        val expiresAt = getTokenExpiresAtMs() ?: return false
+        return System.currentTimeMillis() + marginMs >= expiresAt
     }
 
     fun getAuthMethod(): AuthMethod {
@@ -91,6 +121,8 @@ class SecureTokenStore(context: Context) {
     fun clearSession() {
         prefs.edit()
             .remove(KEY_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_EXPIRES_AT_MS)
             .remove(KEY_AUTH_METHOD)
             .remove(KEY_OAUTH_STATE)
             .apply()
@@ -103,7 +135,10 @@ class SecureTokenStore(context: Context) {
         const val GCM_TAG_BITS = 128
         const val PREFS_NAME = "giti_secure_session_prefs"
         const val KEY_TOKEN = "enc_gh_token"
+        const val KEY_REFRESH_TOKEN = "enc_gh_refresh_token"
+        const val KEY_EXPIRES_AT_MS = "gh_token_expires_at_ms"
         const val KEY_AUTH_METHOD = "gh_auth_method"
         const val KEY_OAUTH_STATE = "enc_oauth_state"
+        const val EXPIRY_REFRESH_MARGIN_MS = 5L * 60L * 1000L
     }
 }
