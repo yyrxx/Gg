@@ -79,6 +79,8 @@ data class DevOpsStrings(
     val pagesHttpsCertApproved: String,
     val pagesHttpsCertPending: String,
     val pagesHttpsCertError: String,
+    val pagesHttpsSaveDomainFirst: String,
+    val pagesHttpsCertWaitNotice: String,
     val pagesDnsPropagationNotice: String,
     val pagesDnsCopyRecord: String,
 
@@ -269,6 +271,8 @@ val ArabicDevOpsStrings = DevOpsStrings(
     pagesHttpsCertApproved = "معتمدة ونشطة",
     pagesHttpsCertPending = "قيد الإصدار",
     pagesHttpsCertError = "خطأ في الشهادة",
+    pagesHttpsSaveDomainFirst = "احفظ الدومين المخصص أولاً ثم انتظر التحقق من DNS وإصدار شهادة SSL قبل تفعيل فرض HTTPS.",
+    pagesHttpsCertWaitNotice = "لا يمكن تفعيل فرض HTTPS حتى تعتمد GitHub شهادة SSL/TLS (بعد انتشار سجلات DNS).",
     pagesDnsPropagationNotice = "قد يستغرق انتشار سجلات DNS وإصدار شهادة HTTPS من دقائق إلى 24 ساعة.",
     pagesDnsCopyRecord = "نسخ القيمة",
 
@@ -455,6 +459,8 @@ val EnglishDevOpsStrings = DevOpsStrings(
     pagesHttpsCertApproved = "Active",
     pagesHttpsCertPending = "Provisioning",
     pagesHttpsCertError = "Certificate error",
+    pagesHttpsSaveDomainFirst = "Save the custom domain first, then wait for DNS verification and SSL certificate approval before enforcing HTTPS.",
+    pagesHttpsCertWaitNotice = "Enforce HTTPS can be turned on once GitHub approves the SSL/TLS certificate after DNS propagates.",
     pagesDnsPropagationNotice = "DNS propagation and HTTPS certificate issuance can take anywhere from minutes up to 24 hours.",
     pagesDnsCopyRecord = "Copy value",
 
