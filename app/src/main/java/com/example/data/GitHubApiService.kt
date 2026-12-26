@@ -170,6 +170,13 @@ interface GitHubApiService {
         @Body request: UpdatePagesRequestDto
     ): Response<Unit>
 
+    @PUT("repos/{owner}/{repo}/pages")
+    suspend fun updatePagesRaw(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: RequestBody
+    ): Response<Unit>
+
     @DELETE("repos/{owner}/{repo}/pages")
     suspend fun deletePages(
         @Path("owner") owner: String,
