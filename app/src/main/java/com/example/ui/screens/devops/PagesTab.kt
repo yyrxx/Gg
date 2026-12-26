@@ -554,10 +554,7 @@ fun PagesTab(
                         }
                         if (!info.cname.isNullOrBlank()) {
                             OutlinedButton(
-                                onClick = {
-                                    domainInput = ""
-                                    onSaveCustomDomain("")
-                                },
+                                onClick = { onSaveCustomDomain("") },
                                 enabled = !state.isSaving,
                                 modifier = Modifier
                                     .height(48.dp)
@@ -622,6 +619,11 @@ fun PagesTab(
                             )
                         }
 
+                        val hasSavedDomain = !info.cname.isNullOrBlank()
+                        val certStateLower = info.httpsCertificateState?.lowercase()
+                        val isCertReady = certStateLower == null || certStateLower == "approved"
+                        val canToggleHttps = !state.isSaving && (info.httpsEnforced || (hasSavedDomain && isCertReady))
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -643,8 +645,22 @@ fun PagesTab(
                             Switch(
                                 checked = info.httpsEnforced,
                                 onCheckedChange = { onToggleHttps(it) },
-                                enabled = !state.isSaving,
+                                enabled = canToggleHttps,
                                 modifier = Modifier.testTag("pages_https_switch")
+                            )
+                        }
+
+                        if (!info.httpsEnforced && !hasSavedDomain) {
+                            Text(
+                                text = ds.pagesHttpsSaveDomainFirst,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (!info.httpsEnforced && !isCertReady) {
+                            Text(
+                                text = ds.pagesHttpsCertWaitNotice,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = semantic.warning
                             )
                         }
 
